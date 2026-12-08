@@ -1561,6 +1561,19 @@ model JobSource {
   @@index([lastSyncedAt])
 }
 
+/// Singleton operational switch for the shared catalogue ingestion pipeline.
+/// Admins flip it from /admin/system. While paused, `runCatalogSync` records a
+/// PAUSED run and makes no provider requests. Per-user ranking keeps reading
+/// the existing catalogue, so daily recommendations are unaffected.
+model JobIngestionControl {
+  id        String    @id @default("global")
+  paused    Boolean   @default(false)
+  pausedAt  DateTime?
+  pausedBy  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
 model JobCatalogSyncRun {
   id                  String    @id @default(cuid())
   trigger             String    @default("cron")

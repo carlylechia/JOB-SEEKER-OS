@@ -3,6 +3,8 @@ import { requireAdmin } from '@/lib/authz';
 import { prisma } from '@/lib/prisma';
 import { getEmailOutboxHealth } from '@/lib/billing/email-outbox';
 import { listSourceHealth, recentCatalogRuns } from '@/lib/job-discovery/source-health';
+import { getJobIngestionState } from '@/lib/job-discovery/ingestion-control';
+import { JobIngestionSwitch } from '@/components/admin/job-ingestion-switch';
 import { Breadcrumbs } from '@/components/layout/breadcrumbs';
 
 export const metadata: Metadata = {
@@ -15,7 +17,7 @@ export const dynamic = 'force-dynamic';
 export default async function AdminSystemPage() {
   await requireAdmin();
 
-  const [email, dbCheck, monetization, plans, failedEmails, sourceHealth, catalogRuns, jobSourcesCount] = await Promise.all([
+  const [email, dbCheck, monetization, plans, failedEmails, sourceHealth, catalogRuns, jobSourcesCount, ingestion] = await Promise.all([
     getEmailOutboxHealth(),
     prisma.$queryRaw<Array<{ ok: number }>>`SELECT 1 as ok`.then(
       () => true,
@@ -35,6 +37,7 @@ export default async function AdminSystemPage() {
     listSourceHealth(),
     recentCatalogRuns(5),
     prisma.jobSource.count(),
+    getJobIngestionState(),
   ]);
 
   const health = [
@@ -150,6 +153,18 @@ export default async function AdminSystemPage() {
           </div>
         ) : null}
       </section>
+      <section aria-labelledby="ingestion-heading" className="card-pad">
+        <h2 id="ingestion-heading" className="text-sm font-semibold text-ink">
+          Job ingestion
+        </h2>
+        <JobIngestionSwitch
+          initial={{
+            paused: ingestion.paused,
+            pausedAt: ingestion.pausedAt ? ingestion.pausedAt.toISOString() : null,
+          }}
+        />
+      </section>
+
       <section aria-labelledby="sources-heading" className="card-pad">
         <div className="flex items-center justify-between">
           <h2 id="sources-heading" className="text-sm font-semibold text-ink">
@@ -216,7 +231,7 @@ export default async function AdminSystemPage() {
                     <td className="text-xs">{new Date(run.startedAt).toLocaleString()}</td>
                     <td className="text-xs">{run.trigger}</td>
                     <td className="text-xs font-medium">
-                      <span className={run.status === 'COMPLETED' ? 'text-success-text' : run.status === 'PARTIAL' ? 'text-amber-600' : 'text-danger-text'}>
+                      <span className={run.status === 'COMPLETED' ? 'text-success-text' : run.status === 'PARTIAL' || run.status === 'PAUSED' ? 'text-amber-600' : 'text-danger-text'}>
                         {run.status}
                       </span>
                     </td>

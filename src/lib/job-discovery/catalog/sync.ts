@@ -14,6 +14,7 @@ import {
   runProviderFetch,
 } from './providers';
 import { recordProviderHealth } from '../source-health';
+import { getJobIngestionState } from '../ingestion-control';
 
 const DEFAULT_TIME_BUDGET_MS = 45_000;
 const MAX_TIME_BUDGET_MS = 55_000;
@@ -274,6 +275,36 @@ function providerRollup(outcomes: TaskOutcome[]) {
 
 export async function runCatalogSync(options: CatalogSyncOptions = {}) {
   const trigger = options.trigger ?? 'cron';
+
+  // Admin pause switch. Record the skipped attempt so operators can see that
+  // ingestion was deliberately paused rather than silently doing nothing, and
+  // return without touching any provider.
+  const ingestion = await getJobIngestionState();
+  if (ingestion.paused) {
+    const skippedAt = new Date();
+    await logImportantInfo({
+      event: 'job_catalog_sync_skipped',
+      context: {
+        trigger,
+        reason: 'INGESTION_PAUSED',
+        pausedAt: ingestion.pausedAt?.toISOString() ?? null,
+      },
+    });
+    return prisma.jobCatalogSyncRun.create({
+      data: {
+        trigger,
+        status: 'PAUSED',
+        startedAt: skippedAt,
+        completedAt: skippedAt,
+        durationMs: 0,
+        metrics: {
+          paused: true,
+          pausedAt: ingestion.pausedAt?.toISOString() ?? null,
+        },
+      },
+    });
+  }
+
   const timeBudgetMs = Math.max(5_000, Math.min(options.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS, MAX_TIME_BUDGET_MS));
   const startedAt = new Date();
   const deadline = startedAt.getTime() + timeBudgetMs;

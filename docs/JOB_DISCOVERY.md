@@ -138,7 +138,8 @@ Scoring separates user fit from data quality and source reliability:
 
 ### Admin Operations & Observability
 - **Dashboard**: `/admin/system` displays real-time health status, success rates, listing counts, and recent sync runs for all configured providers.
-- **API**: `GET /api/admin/job-sources` (health summary) and `POST /api/admin/job-sources` (trigger on-demand catalog sync or toggle provider availability).
+- **Pause switch**: `/admin/system` also carries a catalog ingestion switch backed by the `JobIngestionControl` singleton. While paused, cron and on-demand syncs record a `PAUSED` `JobCatalogSyncRun` and make no provider requests; per-user ranking keeps working from the existing catalogue. Resume from the same switch.
+- **API**: `GET /api/admin/job-sources` (health summary + ingestion state) and `POST /api/admin/job-sources` (pause/resume ingestion, trigger on-demand catalog sync, or toggle provider availability).
 
 ---
 
