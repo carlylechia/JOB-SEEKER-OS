@@ -24,6 +24,10 @@ import { now } from '@/lib/billing/clock';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+// How far back to consider a user "recently active" for daily digest eligibility.
+// Users inactive longer than this window are skipped by the cron.
+const ACTIVITY_WINDOW_DAYS = 30;
+
 export async function GET(request: Request) {
   // Fail closed — previously this only guarded when CRON_SECRET was set, which
   // left the endpoint publicly reachable whenever the variable was missing.
@@ -32,6 +36,7 @@ export async function GET(request: Request) {
   }
 
   const at = now();
+  const atCutoff = new Date(at.getTime() - ACTIVITY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   const summary = {
     users: 0,
     digests: 0,
@@ -41,9 +46,17 @@ export async function GET(request: Request) {
   };
 
   try {
+    // Only process users who have been active within the activity window.
+    // This avoids scanning every verified account in the database and ensures
+    // that users who haven't visited in months do not trigger expensive
+    // career-action synchronization or digest generation.
     const users = await prisma.user.findMany({
-      select: { id: true },
-      where: { emailVerified: { not: null } },
+      select: { id: true, lastActiveDate: true, profile: { select: { timezone: true } } },
+      where: {
+        emailVerified: { not: null },
+        lastActiveDate: { gte: atCutoff },
+      },
+      orderBy: { lastActiveDate: 'desc' },
     });
 
     summary.users = users.length;

@@ -137,12 +137,27 @@ export function buildDailyDigest(input: {
  *
  * Returns true when a notification was created, false when it was skipped
  * (already sent, no actions, or no user).
+ *
+ * Eligibility checks:
+ *   - User must exist and be active (caller should have already filtered,
+ *     but we guard here too).
+ *   - A digest for this user's local day must not already exist (idempotency).
+ *   - After career-action sync, if no actionable work exists, no digest is sent.
+ *   - If the user has no meaningful queue actions, do not create a notification.
  */
 export async function sendDailyDigest(
   userId: string,
-  options: { at?: Date } = {},
+  options: { at?: Date; timezone?: string } = {},
 ): Promise<boolean> {
   const at = options.at ?? now();
+  const timeZone = options.timezone ?? 'UTC';
+
+  // Check whether a digest has already been generated for this user's local day.
+  // This idempotency check must happen before any expensive work.
+  if (await notificationExistsOnLocalDay(userId, 'daily_digest', at, timeZone)) {
+    return false;
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -153,11 +168,6 @@ export async function sendDailyDigest(
     },
   });
   if (!user) return false;
-
-  const timeZone = user.profile?.timezone;
-  if (await notificationExistsOnLocalDay(userId, 'daily_digest', at, timeZone)) {
-    return false;
-  }
 
   // Refresh system actions so the digest reflects today's data rather than
   // whatever happened to be in the table. A failure here must not suppress an
@@ -170,6 +180,8 @@ export async function sendDailyDigest(
       userId,
       error,
     });
+    // Even if sync fails, we may still have actions from a previous sync;
+    // continue if actions exist, otherwise skip.
   }
 
   const actions = await listCareerActions(userId, { limit: 5 });

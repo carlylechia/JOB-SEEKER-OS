@@ -101,15 +101,42 @@ export async function syncCareerActions(userId: string): Promise<CareerActionRec
   const candidates = await buildCareerActionCandidates(userId);
   const validKeys = new Set(candidates.map((candidate) => actionKey(candidate.actionType, candidate.sourceId)));
 
+  // Fetch all existing actions for this user in one query, keyed by actionType + sourceId.
+  const existingActions = await prisma.careerAction.findMany({
+    where: {
+      userId,
+      actionType: { in: candidates.map((c) => c.actionType) },
+    },
+    select: {
+      id: true,
+      actionType: true,
+      sourceId: true,
+      status: true,
+      title: true,
+      priority: true,
+      dueDate: true,
+      estimatedMinutes: true,
+      relatedJobId: true,
+      relatedResumeId: true,
+      relatedPrepPackId: true,
+      metadata: true,
+      snoozedUntil: true,
+      origin: true,
+    },
+  });
+
+  // Build a lookup map: "actionType::sourceId" -> existing action
+  const existingMap: Record<string, typeof existingActions[number]> = {};
+  for (const action of existingActions) {
+    const key = actionKey(action.actionType, action.sourceId);
+    existingMap[key] = action;
+  }
+
+  // Process each candidate, using the in-memory map to avoid N+1 findFirst queries.
   for (const c of candidates) {
     try {
-      const existing = await prisma.careerAction.findFirst({
-        where: {
-          userId,
-          actionType: c.actionType,
-          sourceId: c.sourceId ?? null,
-        },
-      });
+      const key = actionKey(c.actionType, c.sourceId ?? null);
+      const existing = existingMap[key];
 
       if (existing) {
         // A job that was temporarily inactive may have made this action stale.
@@ -175,6 +202,9 @@ export async function syncCareerActions(userId: string): Promise<CareerActionRec
     }
   }
 
+  // Dismiss stale system actions whose triggering condition no longer exists.
+  // Only actions with ORIGIN SYSTEM or AI are considered for dismissal; user-created
+  // actions are always preserved.
   await dismissStaleSystemActions(userId, validKeys).catch(async (error) => {
     await logImportantError({
       event: 'career_action_cleanup_failed',

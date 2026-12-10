@@ -64,6 +64,7 @@ export async function touchStreak(
 
   // Already counted today. Repair an inconsistent stored count (for example a
   // row left at 0 by the old UTC-only implementation) without incrementing.
+  // If the stored values are already correct, skip the database write entirely.
   if (snapshot.activeToday) {
     const repairedRecord = Math.max(user.longestStreak, snapshot.streakCount);
     if (
@@ -83,6 +84,7 @@ export async function touchStreak(
     return { ...snapshot, changed: false };
   }
 
+  // Fresh activity for today — advance the streak.
   const newStreak = snapshot.streakCount + 1;
   const newRecord = Math.max(user.longestStreak, newStreak);
   const update = await prisma.user.updateMany({
