@@ -10,6 +10,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const BATCH_SIZE = 20;
+const DISCOVERY_ACTIVITY_WINDOW_DAYS = 30;
 
 export async function GET(request: Request) {
   if (!isCronAuthorized(request)) {
@@ -17,6 +18,7 @@ export async function GET(request: Request) {
   }
 
   const now = new Date();
+  const atCutoff = new Date(now.getTime() - DISCOVERY_ACTIVITY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   const summary = {
     catalogSync: null as any,
     processed: 0,
@@ -41,10 +43,14 @@ export async function GET(request: Request) {
       summary.catalogSync = { error: syncErr instanceof Error ? syncErr.message : 'Unknown sync error' };
     }
 
-    // 2. Query eligible active subscribers and admins
+    // 2. Query eligible active subscribers and admins who have been recently active.
+    // Only process users who have been active within the activity window to avoid
+    // performing expensive discovery work for inactive subscribers who are unlikely
+    // to consume their recommendations.
     const users = await prisma.user.findMany({
       select: {
         id: true,
+        lastActiveDate: true,
         profile: { select: { timezone: true } },
       },
       where: {
@@ -71,6 +77,7 @@ export async function GET(request: Request) {
             },
           },
         ],
+        lastActiveDate: { gte: atCutoff },
       },
       orderBy: [
         { jobDiscoveryRuns: { _count: 'asc' } },
