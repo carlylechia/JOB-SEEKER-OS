@@ -23,6 +23,17 @@ import type { NextRequest } from 'next/server';
  * actual data lives.
  */
 export function middleware(request: NextRequest) {
+  const hostname = request.nextUrl.hostname.toLowerCase();
+
+  if (hostname === 'job-seeker-os.vercel.app') {
+    const destination = request.nextUrl.clone();
+    destination.hostname = 'techia-jobs.vercel.app';
+    destination.protocol = 'https:';
+    destination.port = '';
+
+    return NextResponse.redirect(destination, 308);
+  }
+
   const response = NextResponse.next();
   response.headers.set('x-pathname', request.nextUrl.pathname);
   return response;
